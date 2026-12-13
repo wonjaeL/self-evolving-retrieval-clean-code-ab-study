@@ -9,6 +9,10 @@ worktree를 만든 뒤, 하나는 실행 가능한 중복과 거대 분기를 �
 이 저장소에는 비교 대상 전체 소스 대신 측정 결과, 클래스 다이어그램, 실제 코드
 발췌 3쌍을 담았다.
 
+> **실습 환경 설정:** Git, Python, Node.js, Codex CLI 설치와 사내 프록시 설정은
+> [실습 환경 설정 가이드](setup/README.md)를 참고한다. Windows에서는
+> `setup/setup-env.cmd`를 실행하면 빠진 항목을 점검하고 자동으로 설정한다.
+
 ## 핵심 결과
 
 | 지표 | Debt | Clean | Clean 차이 |
