@@ -13,7 +13,8 @@ exit /b
 
 # ============================================================================
 #  실습 환경 설정
-#  - 항목마다 확인하고, 없으면 설정한다. 이미 설정된 항목은 건드리지 않는다.
+#  - 프로그램은 설치 여부만 확인한다. (설치는 사용자가 직접)
+#  - 프록시 등 설정은 없으면 추가한다. 이미 설정된 항목은 건드리지 않는다.
 #  - 중간에 실패해도 멈추지 않고 끝까지 진행한 뒤 완료/실패 목록을 보여준다.
 # ============================================================================
 $ErrorActionPreference = 'Continue'
@@ -60,23 +61,16 @@ function Compare-Proxy([string]$Value) {
 }
 
 function Update-SessionPath {
-    # 방금 설치한 프로그램을 이 창에서도 찾을 수 있도록 PATH 를 다시 읽는다.
+    # 이 창을 연 뒤에 설치한 프로그램도 찾을 수 있도록 PATH 를 다시 읽는다.
     $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     if ($machine) { $env:Path = $machine + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') }
 }
 
-function Install-Program([string]$Exe, [string]$WingetId, [version]$MinVersion, [string]$Url) {
+function Test-Program([string]$Exe, [version]$MinVersion, [string]$HowToInstall) {
     $version = Get-Version $Exe
-    if ($version -and $version -ge $MinVersion) { return "이미 설치됨 ($version)" }
-    if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
-        $wingetArgs = @('install', '--id', $WingetId, '--exact', '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements')
-        Start-Process -FilePath 'winget' -ArgumentList $wingetArgs -NoNewWindow -Wait
-        Update-SessionPath
-        $version = Get-Version $Exe
-        if ($version -and $version -ge $MinVersion) { return "설치함 ($version)" }
-    }
-    if ($version) { throw "버전이 낮음 ($version, $MinVersion 이상 필요) -> $Url 에서 설치" }
-    throw "설치되어 있지 않음 -> $Url 에서 설치"
+    if ($version -and $version -ge $MinVersion) { return "설치됨 ($version)" }
+    if ($version) { throw "버전이 낮음 ($version, $MinVersion 이상 필요) -> $HowToInstall" }
+    throw "설치되어 있지 않음 -> $HowToInstall"
 }
 
 # --- 항목별 설정 -------------------------------------------------------------
@@ -145,18 +139,6 @@ function Set-NpmProxy {
     return "이미 설정됨 ($ProxyUrl)"
 }
 
-function Install-Codex {
-    $version = Get-Version 'codex'
-    if ($version) { return "이미 설치됨 ($version)" }
-    $npm = Get-Command -Name 'npm' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $npm) { throw 'npm 이 없어 설치할 수 없음 (Node.js 먼저 설치)' }
-    Start-Process -FilePath $npm.Source -ArgumentList @('install', '-g', '@openai/codex') -NoNewWindow -Wait
-    Update-SessionPath
-    $version = Get-Version 'codex'
-    if ($version) { return "설치함 ($version)" }
-    throw '설치 실패 -> 새 창에서 npm install -g @openai/codex 를 실행해 오류를 확인'
-}
-
 function Set-ExecutionPolicyForUser {
     # PowerShell 에서 codex / npm 명령(.ps1)이 막히지 않도록 한다.
     $allowed = @('RemoteSigned', 'Unrestricted', 'Bypass')
@@ -174,17 +156,6 @@ function Set-ExecutionPolicyForUser {
     throw '변경 실패 -> PowerShell 대신 CMD 에서 codex 를 실행'
 }
 
-function Set-WinHttpProxy {
-    $show = (Invoke-Native 'netsh' @('winhttp', 'show', 'proxy')).Out
-    if ($show -match [regex]::Escape($Proxy)) { return "이미 설정됨 ($Proxy)" }
-    if ($show -match '\S+:\d{2,5}') { throw "다른 프록시($($Matches[0]))가 이미 있어 그대로 둠" }
-    # 관리자 권한이 필요하므로 이 명령만 관리자 권한으로 실행한다. (권한 확인 창)
-    $arguments = "winhttp set proxy proxy-server=`"$Proxy`" bypass-list=`"<local>;localhost;127.0.0.1`""
-    Start-Process -FilePath 'netsh.exe' -ArgumentList $arguments -Verb RunAs -Wait -WindowStyle Hidden -ErrorAction Stop
-    if ((Invoke-Native 'netsh' @('winhttp', 'show', 'proxy')).Out -match [regex]::Escape($Proxy)) { return "설정함 ($Proxy)" }
-    throw "설정 실패 -> 관리자 PowerShell 에서: netsh winhttp set proxy proxy-server=`"$Proxy`""
-}
-
 # ============================================================================
 #  실행 순서
 # ============================================================================
@@ -194,21 +165,20 @@ Update-SessionPath
 Remove-Item -Path 'Env:\NODE_OPTIONS' -ErrorAction SilentlyContinue
 
 Write-Host ''
-Write-Host ' 실습 환경 설정을 시작합니다. 설치 창이나 관리자 권한 확인 창이 뜨면 [예]를 눌러 주세요.'
+Write-Host ' 실습 환경을 확인하고 설정합니다.'
 Write-Host ''
 
 Step 'HTTP_PROXY 환경변수'   { Set-ProxyEnv 'HTTP_PROXY' }
 Step 'HTTPS_PROXY 환경변수'  { Set-ProxyEnv 'HTTPS_PROXY' }
-Step 'Git 설치'              { Install-Program 'git' 'Git.Git' '2.0' 'https://git-scm.com/download/win' }
+Step 'Git'                   { Test-Program 'git' '2.0' 'https://git-scm.com/download/win 에서 설치' }
 Step 'Git 프록시'            { Set-GitProxy }
-Step 'Python 설치'           { Install-Program 'python' 'Python.Python.3.12' $PythonMin "https://www.python.org/downloads/windows/ ('Add python.exe to PATH' 체크)" }
+Step 'Python'                { Test-Program 'python' $PythonMin "https://www.python.org/downloads/windows/ 에서 설치 ('Add python.exe to PATH' 체크)" }
 Step 'pip 프록시'            { Set-PipProxy }
-Step 'Node.js 설치'          { Install-Program 'node' 'OpenJS.NodeJS.LTS' $NodeMin 'https://nodejs.org/ko/download (LTS)' }
+Step 'Node.js'               { Test-Program 'node' $NodeMin 'https://nodejs.org/ko/download 에서 LTS 버전 설치' }
 Step 'NODE_OPTIONS 환경변수' { Set-NodeOptions }
 Step 'npm 프록시'            { Set-NpmProxy }
-Step 'Codex CLI 설치'        { Install-Codex }
+Step 'Codex CLI'             { Test-Program 'codex' '0.0' 'npm 프록시 설정 후 새 창에서 npm install -g @openai/codex' }
 Step 'PowerShell 실행 정책'  { Set-ExecutionPolicyForUser }
-Step 'WinHTTP 프록시'        { Set-WinHttpProxy }
 
 # --- 결과 --------------------------------------------------------------------
 $done = @($Results | Where-Object { $_.Ok })
