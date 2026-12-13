@@ -1,5 +1,3 @@
-# Windows scripts are stored with CRLF (and the .ps1 with a UTF-8 BOM so that
-# Windows PowerShell 5.1 reads its Korean text correctly). Keep the bytes as-is
-# so that clones, ZIP downloads and raw downloads all get the same file.
-*.ps1 -text
+# setup.cmd must keep CRLF line endings (and no BOM) for cmd.exe.
+# Store the bytes as-is so clones, ZIP downloads and raw downloads all match.
 *.cmd -text
